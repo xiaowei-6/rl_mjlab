@@ -41,7 +41,8 @@ def unitree_g1_23dof_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
     ),
     experiment_name="g1_23dof_velocity",
     logger="wandb",
-    save_interval=100,
+    wandb_project="rl_mjlab",
+    save_interval=500,
     num_steps_per_env=24,
-    max_iterations=10001,
+    max_iterations=30000,
   )

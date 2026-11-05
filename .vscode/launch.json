@@ -9,13 +9,16 @@
       "program": "${workspaceFolder}/scripts/train.py",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
+      "env": {
+        "WARP_CACHE_PATH": "${workspaceFolder}/.cache/warp",
+        "WANDB_USERNAME": "2897058806-"
+      },
       "justMyCode": false,
       "args": [
         "Unitree-G1-23Dof-Rough",
-        "--gpu-ids",
-        "0",
         "--env.scene.num-envs=4096",
         "--agent.logger=wandb",
+        "--agent.wandb-project=rl_mjlab",
         "--agent.max-iterations=30000"
       ]
     },
@@ -27,10 +30,97 @@
       "program": "${workspaceFolder}/scripts/play.py",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
+      "env": {
+        "WARP_CACHE_PATH": "${workspaceFolder}/.cache/warp"
+      },
       "justMyCode": false,
       "args": [
         "Unitree-G1-23Dof-Rough",
         "--checkpoint-file=${input:roughCheckpoint}",
+        "--viewer=auto",
+        "--num-envs=64"
+      ]
+    },
+    {
+      "name": "23DOF Mimic (State Estimation) - Train",
+      "type": "debugpy",
+      "request": "launch",
+      "python": "/home/xxx/miniconda3/envs/rl_mjlab/bin/python",
+      "program": "${workspaceFolder}/scripts/train.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": {
+        "WARP_CACHE_PATH": "${workspaceFolder}/.cache/warp",
+        "WANDB_USERNAME": "2897058806-"
+      },
+      "justMyCode": false,
+      "args": [
+        "Unitree-G1-23Dof-Tracking",
+        "--motion-file=${input:mimicMotion}",
+        "--env.scene.num-envs=4096",
+        "--agent.logger=wandb",
+        "--agent.wandb-project=rl_mjlab",
+        "--agent.max-iterations=30001"
+      ]
+    },
+    {
+      "name": "23DOF Mimic (State Estimation) - Test",
+      "type": "debugpy",
+      "request": "launch",
+      "python": "/home/xxx/miniconda3/envs/rl_mjlab/bin/python",
+      "program": "${workspaceFolder}/scripts/play.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": {
+        "WARP_CACHE_PATH": "${workspaceFolder}/.cache/warp"
+      },
+      "justMyCode": false,
+      "args": [
+        "Unitree-G1-23Dof-Tracking",
+        "--motion-file=${input:mimicMotion}",
+        "--checkpoint-file=${input:mimicStateCheckpoint}",
+        "--viewer=auto",
+        "--num-envs=1"
+      ]
+    },
+    {
+      "name": "23DOF Mimic (No State Estimation) - Train",
+      "type": "debugpy",
+      "request": "launch",
+      "python": "/home/xxx/miniconda3/envs/rl_mjlab/bin/python",
+      "program": "${workspaceFolder}/scripts/train.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": {
+        "WARP_CACHE_PATH": "${workspaceFolder}/.cache/warp",
+        "WANDB_USERNAME": "2897058806-"
+      },
+      "justMyCode": false,
+      "args": [
+        "Unitree-G1-23Dof-Tracking-No-State-Estimation",
+        "--motion-file=${input:mimicMotion}",
+        "--env.scene.num-envs=4096",
+        "--agent.logger=wandb",
+        "--agent.wandb-project=rl_mjlab",
+        "--agent.max-iterations=30001"
+      ]
+    },
+    {
+      "name": "23DOF Mimic (No State Estimation) - Test",
+      "type": "debugpy",
+      "request": "launch",
+      "python": "/home/xxx/miniconda3/envs/rl_mjlab/bin/python",
+      "program": "${workspaceFolder}/scripts/play.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": {
+        "WARP_CACHE_PATH": "${workspaceFolder}/.cache/warp"
+      },
+      "justMyCode": false,
+      "args": [
+        "Unitree-G1-23Dof-Tracking-No-State-Estimation",
+        "--motion-file=${input:mimicMotion}",
+        "--checkpoint-file=${input:mimicNoStateCheckpoint}",
         "--viewer=auto",
         "--num-envs=1"
       ]
@@ -41,7 +131,25 @@
       "id": "roughCheckpoint",
       "type": "promptString",
       "description": "Path to the trained 23DOF rough checkpoint (.pt)",
-      "default": "${workspaceFolder}/logs/rsl_rl/g1_23dof_velocity/2026-11-04_21-28-19/model_14700.pt"
+      "default": "${workspaceFolder}/logs/rsl_rl/g1_23dof_velocity/2026-11-04_21-28-19/model_5000.pt"
+    },
+    {
+      "id": "mimicMotion",
+      "type": "promptString",
+      "description": "Path to the 23DOF mimic motion file (.npz)",
+      "default": "${workspaceFolder}/src/assets/motions/g1_23dof/dance1_subject2.npz"
+    },
+    {
+      "id": "mimicStateCheckpoint",
+      "type": "promptString",
+      "description": "Path to the trained 23DOF mimic checkpoint with state estimation (.pt)",
+      "default": "${workspaceFolder}/logs/rsl_rl/g1_23dof_tracking/REPLACE_WITH_RUN/model_30000.pt"
+    },
+    {
+      "id": "mimicNoStateCheckpoint",
+      "type": "promptString",
+      "description": "Path to the trained 23DOF mimic checkpoint without state estimation (.pt)",
+      "default": "${workspaceFolder}/logs/rsl_rl/g1_23dof_tracking/REPLACE_WITH_RUN/model_30000.pt"
     }
   ]
 }

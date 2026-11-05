@@ -22,6 +22,10 @@ from mjlab.viewer import NativeMujocoViewer, ViserPlayViewer
 @dataclass(frozen=True)
 class PlayConfig:
   agent: Literal["zero", "random", "trained"] = "trained"
+  registry_name: str | None = None
+  wandb_run_path: str | None = None
+  wandb_checkpoint_name: str | None = None
+  """Optional checkpoint name within a W&B run to load."""
   checkpoint_file: str | None = None
   motion_file: str | None = None
   num_envs: int | None = None
@@ -71,7 +75,9 @@ def run_play(task_id: str, cfg: PlayConfig):
     assert isinstance(motion_cmd, MotionCommandCfg)
 
     # Check for local motion file first (works for both dummy and trained modes).
-    if cfg.motion_file is not None and Path(cfg.motion_file).exists():
+    if cfg.motion_file is not None:
+      if not Path(cfg.motion_file).exists():
+        raise FileNotFoundError(f"Motion file not found: {cfg.motion_file}")
       print(f"[INFO]: Using local motion file: {cfg.motion_file}")
       motion_cmd.motion_file = cfg.motion_file
     elif DUMMY_MODE:
