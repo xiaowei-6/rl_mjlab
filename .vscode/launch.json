@@ -1,0 +1,47 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "23DOF Rough - Train",
+      "type": "debugpy",
+      "request": "launch",
+      "python": "/home/xxx/miniconda3/envs/rl_mjlab/bin/python",
+      "program": "${workspaceFolder}/scripts/train.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": false,
+      "args": [
+        "Unitree-G1-23Dof-Rough",
+        "--gpu-ids",
+        "0",
+        "--env.scene.num-envs=4096",
+        "--agent.logger=wandb",
+        "--agent.max-iterations=30000"
+      ]
+    },
+    {
+      "name": "23DOF Rough - Test",
+      "type": "debugpy",
+      "request": "launch",
+      "python": "/home/xxx/miniconda3/envs/rl_mjlab/bin/python",
+      "program": "${workspaceFolder}/scripts/play.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": false,
+      "args": [
+        "Unitree-G1-23Dof-Rough",
+        "--checkpoint-file=${input:roughCheckpoint}",
+        "--viewer=auto",
+        "--num-envs=1"
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "id": "roughCheckpoint",
+      "type": "promptString",
+      "description": "Path to the trained 23DOF rough checkpoint (.pt)",
+      "default": "${workspaceFolder}/logs/rsl_rl/g1_23dof_velocity/2026-11-04_21-28-19/model_14700.pt"
+    }
+  ]
+}
