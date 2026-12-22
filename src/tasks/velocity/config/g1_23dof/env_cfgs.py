@@ -1,21 +1,26 @@
 """Unitree G1-23DOF velocity environment configurations."""
 
-from src.assets.robots import (
-  G1_23DOF_ACTION_SCALE,
-  get_g1_23dof_robot_cfg,
-)
 from mjlab.envs import ManagerBasedRlEnvCfg
 from mjlab.envs import mdp as envs_mdp
 from mjlab.envs.mdp.actions import JointPositionActionCfg
+from mjlab.managers.curriculum_manager import CurriculumTermCfg
 from mjlab.managers.event_manager import EventTermCfg
 from mjlab.managers.reward_manager import RewardTermCfg
 from mjlab.sensor import ContactMatch, ContactSensorCfg, RayCastSensorCfg
 from mjlab.tasks.velocity import mdp
 from mjlab.tasks.velocity.mdp import UniformVelocityCommandCfg
+
+from src.assets.robots import (
+  G1_23DOF_ACTION_SCALE,
+  get_g1_23dof_robot_cfg,
+)
+from src.tasks.velocity.mdp.curriculums import AdaptiveVelocityCurriculum
 from src.tasks.velocity.velocity_env_cfg import make_velocity_env_cfg
 
 
-def unitree_g1_23dof_rough_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+def unitree_g1_23dof_rough_env_cfg(
+  play: bool = False, *, include_actor_height_scan: bool = False
+) -> ManagerBasedRlEnvCfg:
   """Create Unitree G1-23DOF rough terrain velocity configuration."""
   cfg = make_velocity_env_cfg()
 
@@ -75,6 +80,21 @@ def unitree_g1_23dof_rough_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   twist_cmd = cfg.commands["twist"]
   assert isinstance(twist_cmd, UniformVelocityCommandCfg)
   twist_cmd.viz.z_offset = 1.15
+  # Start at the easiest command range and adapt from tracking quality.
+  twist_cmd.ranges.lin_vel_x = (-0.5, 1.0)
+  twist_cmd.ranges.lin_vel_y = (-0.5, 0.5)
+  twist_cmd.ranges.ang_vel_z = (-0.5, 0.5)
+  cfg.curriculum["command_vel"] = CurriculumTermCfg(
+    func=AdaptiveVelocityCurriculum,
+    params={
+      "command_name": "twist",
+      "min_level": 0,
+      "max_level": 5,
+      "window_size": 128,
+      "min_episodes": 32,
+      "update_interval": 32,
+    },
+  )
 
   cfg.observations["critic"].terms["foot_height"].params[
     "asset_cfg"
@@ -151,19 +171,27 @@ def unitree_g1_23dof_rough_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
       params={},
     )
 
-    if cfg.scene.terrain is not None:
-      if cfg.scene.terrain.terrain_generator is not None:
-        cfg.scene.terrain.terrain_generator.curriculum = False
-        cfg.scene.terrain.terrain_generator.num_cols = 5
-        cfg.scene.terrain.terrain_generator.num_rows = 5
-        cfg.scene.terrain.terrain_generator.border_width = 10.0
+    if (
+      cfg.scene.terrain is not None
+      and cfg.scene.terrain.terrain_generator is not None
+    ):
+      cfg.scene.terrain.terrain_generator.curriculum = False
+      cfg.scene.terrain.terrain_generator.num_cols = 5
+      cfg.scene.terrain.terrain_generator.num_rows = 5
+      cfg.scene.terrain.terrain_generator.border_width = 10.0
+
+  # Derived configs opt in when they need the shared observation term.
+  if not include_actor_height_scan:
+    del cfg.observations["actor"].terms["height_scan"]
 
   return cfg
 
 
 def unitree_g1_23dof_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   """Create Unitree G1-23DOF flat terrain velocity configuration."""
-  cfg = unitree_g1_23dof_rough_env_cfg(play=play)
+  cfg = unitree_g1_23dof_rough_env_cfg(
+    play=play, include_actor_height_scan=True
+  )
 
   cfg.sim.njmax = 300
   cfg.sim.mujoco.ccd_iterations = 50

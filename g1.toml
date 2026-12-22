@@ -1,0 +1,56 @@
+# python g1.py train teacher             或 python g1.py play student -n 1 --view native
+seed = 42
+device = "auto"
+output = "logs/g1/pyramid"
+terrain_set = "pyramid"         # compact / legacy 用于历史实验
+
+[train]
+# 空列表使用全部 9 类地形。示例 ["stairs_up", "stairs_down", "trench"]
+terrains = []
+level = -1                      # -1 自动，0..5 锁定具体难度行
+sampling = "adaptive"           # adaptive 或 random
+window = 256
+min_episodes = 128
+teacher_iterations = 50000
+student_steps = 200000
+save_interval = 500
+encoder = "cnn_spatial"         # 旧教师用 cnn
+resume = ""                     # 继续训练时指定相应阶段的文件
+reset_curriculum = false        # 从旧 13 类迁移时设 true，重建地形与速度课程
+
+[checkpoints]
+teacher = "logs/g1/pyramid/accepted/teacher.pt"
+student = "logs/g1/pyramid/accepted/student.pt"
+finetune = "logs/g1/pyramid/accepted/finetune.pt"
+
+[test]
+profile = "train"                # train / hard / unseen
+terrains = []
+level = -1                      # unseen 为 0..3
+speed = 0.6                     # 固定向前 m/s，0 站立，-1 采用地形命令
+episodes = 100
+seed = 3026
+
+[student]
+frames = 48
+approach_boost = 0.24
+trench_share = 0.40
+hard_share = 0.65
+cruise_fraction = 0.55
+max_delay = 2
+width = 64
+height = 48
+fovy = 58.0
+learning_rate = 0.0003
+feature_weight = 0.05
+mix_steps = 4000
+
+[finetune]
+iterations = 100
+save_interval = 100
+learning_rate = 0.000002
+std = 0.08
+
+[wandb]
+enabled = true
+project = "g1-multiterrain"

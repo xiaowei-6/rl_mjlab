@@ -6,10 +6,9 @@ import sys
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal
 
 import tyro
-
 from mjlab.envs import ManagerBasedRlEnv, ManagerBasedRlEnvCfg
 from mjlab.rl import MjlabOnPolicyRunner, RslRlBaseRunnerCfg, RslRlVecEnvWrapper
 from mjlab.tasks.registry import list_tasks, load_env_cfg, load_rl_cfg, load_runner_cls
@@ -24,6 +23,12 @@ from mjlab.utils.wrappers import VideoRecorder
 class TrainConfig:
   env: ManagerBasedRlEnvCfg
   agent: RslRlBaseRunnerCfg
+  terrain_encoder: Literal["flat_mlp", "cnn", "cnn_spatial"] | None = None
+  history_length: int | None = None
+  curriculum_mode: Literal["fixed", "random", "adaptive"] | None = None
+  curriculum_fixed_level: int | None = None
+  adaptive_curriculum_enabled: bool | None = None
+  teacher_actor_privileged: bool | None = None
   motion_file: str | None = None
   video: bool = False
   video_length: int = 200
@@ -58,6 +63,43 @@ def run_train(task_id: str, cfg: TrainConfig, log_dir: Path) -> None:
 
   cfg.agent.seed = seed
   cfg.env.seed = seed
+  curriculum_term = cfg.env.curriculum.get("terrain_sampling")
+  if curriculum_term is not None:
+    curriculum_params = curriculum_term.params
+    if cfg.curriculum_mode is not None:
+      curriculum_params["mode"] = cfg.curriculum_mode
+    if cfg.curriculum_fixed_level is not None:
+      if not 0 <= cfg.curriculum_fixed_level <= 5:
+        raise ValueError("--curriculum-fixed-level must be in [0, 5]")
+      curriculum_params["fixed_level"] = cfg.curriculum_fixed_level
+    if cfg.adaptive_curriculum_enabled is not None:
+      curriculum_params["adaptive_enabled"] = cfg.adaptive_curriculum_enabled
+    if cfg.teacher_actor_privileged:
+      raise ValueError(
+        "MultiTerrain deployment actor accepts only proprio, command, and terrain scan; "
+        "privileged observations are critic-only."
+      )
+    friction_event = cfg.env.events.get("terrain_friction")
+    if friction_event is not None:
+      friction_event.params["curriculum_mode"] = curriculum_params["mode"]
+
+  if cfg.history_length is not None or cfg.terrain_encoder is not None:
+    if "terrain_scan" not in cfg.env.observations:
+      raise ValueError("terrain_encoder/history_length overrides require a MultiTerrain task")
+    from src.tasks.velocity.config.g1_23dof_multiterrain.policy_cfg import (
+      set_proprio_history,
+      set_terrain_encoder,
+    )
+
+    if cfg.history_length is not None:
+      set_proprio_history(cfg.env, cfg.history_length)
+    if cfg.terrain_encoder is not None or cfg.history_length is not None:
+      set_terrain_encoder(
+        cfg.agent,
+        cfg.terrain_encoder or cfg.agent.actor.cnn_cfg["encoder_type"],
+        history_length=cfg.history_length
+        or getattr(cfg.env, "proprio_history_length", 1),
+      )
 
   print(f"[INFO] Training with: device={device}, seed={seed}, rank={rank}")
 
@@ -117,6 +159,22 @@ def run_train(task_id: str, cfg: TrainConfig, log_dir: Path) -> None:
 
   agent_cfg = asdict(cfg.agent)
   env_cfg = asdict(cfg.env)
+  for name in (
+    "curriculum_mode",
+    "curriculum_fixed_level",
+    "adaptive_curriculum_enabled",
+    "teacher_actor_privileged",
+    "proprio_history_length",
+    "curriculum_target_failure_rate",
+    "curriculum_beta",
+    "curriculum_p_min",
+    "curriculum_p_max",
+    "curriculum_window_size",
+    "curriculum_min_episodes",
+    "curriculum_update_interval",
+  ):
+    if hasattr(cfg.env, name):
+      env_cfg[name] = getattr(cfg.env, name)
 
   runner_cls = load_runner_cls(task_id)
   if runner_cls is None:
@@ -195,8 +253,9 @@ def launch_training(task_id: str, args: TrainConfig | None = None):
 def main():
   # Parse first argument to choose the task.
   # Import tasks to populate the registry.
-  import mjlab.tasks  # noqa: F401
-  import src.tasks
+  import mjlab.tasks
+
+  import src.tasks  # noqa: F401
 
   all_tasks = list_tasks()
   chosen_task, remaining_args = tyro.cli(

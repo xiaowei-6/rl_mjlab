@@ -2,13 +2,12 @@
 
 import os
 import sys
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Literal
 
 import torch
 import tyro
-
 from mjlab.envs import ManagerBasedRlEnv
 from mjlab.rl import MjlabOnPolicyRunner, RslRlVecEnvWrapper
 from mjlab.tasks.registry import list_tasks, load_env_cfg, load_rl_cfg, load_runner_cls
@@ -22,6 +21,13 @@ from mjlab.viewer import NativeMujocoViewer, ViserPlayViewer
 @dataclass(frozen=True)
 class PlayConfig:
   agent: Literal["zero", "random", "trained"] = "trained"
+  terrain_encoder: Literal["flat_mlp", "cnn", "cnn_spatial"] | None = None
+  history_length: int | None = None
+  terrain_type: str | None = None
+  """MultiTerrain patch name; None randomizes types on reset."""
+  terrain_level: int | None = None
+  """MultiTerrain generator difficulty row, from 0 to num_rows-1."""
+  terrain_profile: Literal["train", "test"] = "train"
   registry_name: str | None = None
   wandb_run_path: str | None = None
   wandb_checkpoint_name: str | None = None
@@ -37,7 +43,7 @@ class PlayConfig:
   camera: int | str | None = None
   viewer: Literal["auto", "native", "viser"] = "auto"
   no_terminations: bool = False
-  """Disable all termination conditions (useful for viewing motions with dummy agents)."""
+  """Disable all termination conditions for viewing motions with dummy agents."""
 
   # Internal flag used by demo script.
   _demo_mode: tyro.conf.Suppress[bool] = False
@@ -50,6 +56,86 @@ def run_play(task_id: str, cfg: PlayConfig):
 
   env_cfg = load_env_cfg(task_id, play=True)
   agent_cfg = load_rl_cfg(task_id)
+
+  # MultiTerrain teacher checkpoints use one standard deployment shape. Apply
+  # these defaults only to MultiTerrain tasks; Flat/Rough/Mimic keep the
+  # generic play.py defaults and their existing CLI behavior.
+  if "MultiTerrain" in task_id:
+    cfg = replace(
+      cfg,
+      terrain_encoder=cfg.terrain_encoder or "cnn",
+      history_length=cfg.history_length or 5,
+      viewer="native" if cfg.viewer == "auto" else cfg.viewer,
+    )
+    print(
+      "[MultiTerrain defaults] encoder=cnn history=5 "
+      "terrain=reset-random viewer=native"
+    )
+
+  terrain_sampling = (
+    env_cfg.events.get("randomize_terrain") if "MultiTerrain" in task_id else None
+  )
+  if terrain_sampling is not None:
+    if cfg.terrain_profile == "test":
+      if task_id.endswith("Unseen"):
+        raise ValueError("Unseen already has a separate held-out terrain set")
+      from src.tasks.velocity.config.g1_23dof_multiterrain.terrain_cfg import (
+        multiterrain_train_cfg,
+      )
+
+      env_cfg.scene.terrain.terrain_generator = multiterrain_train_cfg(
+        seed=2026, test=True
+      )
+    terrain_sampling.params.update(
+      terrain_type=cfg.terrain_type,
+      terrain_level=cfg.terrain_level,
+    )
+    if cfg.terrain_type is not None:
+      generator = env_cfg.scene.terrain.terrain_generator
+      if cfg.terrain_type not in generator.sub_terrains:
+        raise ValueError(
+          f"Unknown terrain type {cfg.terrain_type!r}; "
+          f"choose {tuple(generator.sub_terrains)}"
+        )
+      # Keep the grid, filling each column with the requested terrain instead
+      # of forcing all robots onto a single column's spawn origin.
+      generator.sub_terrains = {
+        cfg.terrain_type: generator.sub_terrains[cfg.terrain_type]
+      }
+    level_display = (
+      cfg.terrain_level if cfg.terrain_level is not None else "random"
+    )
+    print(
+      f"[MultiTerrain] profile={cfg.terrain_profile} "
+      f"type={cfg.terrain_type or 'random'} "
+      f"level={level_display}; "
+      "velocity commands use the G1-23DoF Rough play configuration"
+    )
+  elif (
+    cfg.terrain_type is not None
+    or cfg.terrain_level is not None
+    or cfg.terrain_profile != "train"
+  ):
+    raise ValueError("terrain-type/terrain-level/terrain-profile require MultiTerrain")
+
+  if cfg.history_length is not None or cfg.terrain_encoder is not None:
+    if "terrain_scan" not in env_cfg.observations:
+      raise ValueError(
+        "terrain_encoder/history_length overrides require a MultiTerrain task"
+      )
+    from src.tasks.velocity.config.g1_23dof_multiterrain.policy_cfg import (
+      set_proprio_history,
+      set_terrain_encoder,
+    )
+
+    if cfg.history_length is not None:
+      set_proprio_history(env_cfg, cfg.history_length)
+    set_terrain_encoder(
+      agent_cfg,
+      cfg.terrain_encoder or agent_cfg.actor.cnn_cfg["encoder_type"],
+      history_length=cfg.history_length
+      or getattr(env_cfg, "proprio_history_length", 1),
+    )
 
   DUMMY_MODE = cfg.agent in {"zero", "random"}
   TRAINED_MODE = not DUMMY_MODE
@@ -139,6 +225,7 @@ def run_play(task_id: str, cfg: PlayConfig):
     )
 
   env = RslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
+
   if DUMMY_MODE:
     action_shape: tuple[int, ...] = env.unwrapped.action_space.shape
     if cfg.agent == "zero":
@@ -186,24 +273,49 @@ def run_play(task_id: str, cfg: PlayConfig):
 def main():
   # Parse first argument to choose the task.
   # Import tasks to populate the registry.
-  import mjlab.tasks  # noqa: F401
-  import src.tasks
+  import mjlab.tasks
+
+  import src.tasks  # noqa: F401
 
   all_tasks = list_tasks()
-  chosen_task, remaining_args = tyro.cli(
-    tyro.extras.literal_type_from_choices(all_tasks),
-    add_help=False,
-    return_unknown_args=True,
-    config=mjlab.TYRO_FLAGS,
-  )
+  # Keep the task positional argument backwards compatible, but make the
+  # common MultiTerrain test command concise: when the first token is an
+  # option, default to the trained MultiTerrain play task. ``--checkpoint``
+  # is accepted as a short alias for the dataclass field ``--checkpoint-file``.
+  cli_args = list(sys.argv[1:])
+  default_task = "Unitree-G1-23Dof-MultiTerrain-Play"
+  if not cli_args or cli_args[0].startswith("-"):
+    chosen_task = default_task
+    remaining_args = cli_args
+  else:
+    chosen_task, remaining_args = tyro.cli(
+      tyro.extras.literal_type_from_choices(all_tasks),
+      add_help=False,
+      args=cli_args,
+      return_unknown_args=True,
+      config=mjlab.TYRO_FLAGS,
+    )
+  remaining_args = [
+    "--checkpoint-file" if arg == "--checkpoint" else arg
+    for arg in remaining_args
+  ]
 
   # Parse the rest of the arguments + allow overriding env_cfg and agent_cfg.
   agent_cfg = load_rl_cfg(chosen_task)
 
+  play_defaults = PlayConfig()
+  if "MultiTerrain" in chosen_task:
+    play_defaults = replace(
+      play_defaults,
+      terrain_encoder="cnn",
+      history_length=5,
+      viewer="native",
+    )
+
   args = tyro.cli(
     PlayConfig,
     args=remaining_args,
-    default=PlayConfig(),
+    default=play_defaults,
     prog=sys.argv[0] + f" {chosen_task}",
     config=mjlab.TYRO_FLAGS,
   )

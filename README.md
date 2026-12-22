@@ -11,6 +11,9 @@ with best-in-class [MuJoCo](https://github.com/google-deepmind/mujoco_warp)
 physics to provide lightweight, modular abstractions for RL robotics research
 and sim-to-real deployment.
 
+For the G1 23-DoF multi-terrain teacher, depth-student, fine-tuning, and
+validation workflow, see [G1.md](G1.md).
+
 <div align="center">
 
 | <div align="center">  MuJoCo </div>                                                                                                                                           | <div align="center"> Physical </div>                                                                                                                                               |
@@ -50,7 +53,7 @@ Multi-GPU Training: Scale to multiple GPUs using --gpu-ids:
 
 ```bash
 python scripts/train.py Unitree-G1-Flat \
-  --gpu-ids 0 1 \
+  --gpu-ids '[0, 1]' \
   --env.scene.num-envs=4096
 ```
 

@@ -9,15 +9,15 @@ Run with:
 
 from __future__ import annotations
 
+import argparse
 import dataclasses
 import re
 import time
-from typing import Any, List, TypedDict
+from typing import Any, TypedDict
 
 import mujoco
 import numpy as np
 import viser
-
 from mjlab.asset_zoo.robots import (
   get_g1_robot_cfg,
   get_go1_robot_cfg,
@@ -72,6 +72,13 @@ PARAM_HINTS = {
   "displacement_range": (0.0, 1.0, 0.005),
   "stone_size_variation": (0.0, 1.0, 0.005),
   "stone_height_variation": (0.0, 1.0, 0.005),
+  "angle_range_deg": (0.0, 20.0, 0.5),
+  "step_depth_range": (0.25, 0.40, 0.01),
+  "step_count_range": (3, 10, 1),
+  "spatial_scale_range": (0.10, 0.40, 0.01),
+  "friction_range": (0.35, 0.75, 0.01),
+  "spacing_range": (0.30, 1.0, 0.01),
+  "depth_range": (0.05, 0.30, 0.01),
 }
 
 
@@ -88,11 +95,24 @@ class _AppState(TypedDict):
   terrain_origins: np.ndarray | None
 
 
-def main():
+def main(terrain_set: str = "multiterrain"):
   server = viser.ViserServer()
 
   # Load available terrains from config.
-  available_presets = ALL_TERRAINS_CFG.sub_terrains
+  preset_cfg = ALL_TERRAINS_CFG
+  if terrain_set != "official":
+    from src.tasks.velocity.config.g1_23dof_multiterrain.terrain_cfg import (
+      multiterrain_train_cfg,
+      multiterrain_unseen_cfg,
+    )
+
+    preset_cfg = (
+      multiterrain_unseen_cfg()
+      if terrain_set == "multiterrain-unseen"
+      else multiterrain_train_cfg(test=terrain_set == "multiterrain-test")
+    )
+  available_presets = preset_cfg.sub_terrains
+  print(f"Terrain set: {terrain_set}; columns: {', '.join(available_presets)}")
   preset_names = ["All Terrains"] + list(available_presets.keys())
 
   # State management.
@@ -100,9 +120,9 @@ def main():
     "preset_name": preset_names[0],
     "robot_name": "None",
     "seed": 42,
-    "size": ALL_TERRAINS_CFG.size,
+    "size": preset_cfg.size,
     "params": {},
-    "rows": 10,
+    "rows": preset_cfg.num_rows,
     "cols": 1,
     "difficulty_range": (0.0, 1.0),
     "robot_handles": [],
@@ -254,6 +274,7 @@ def main():
     generator_cfg = TerrainGeneratorCfg(
       seed=state["seed"],
       size=state["size"],
+      border_width=preset_cfg.border_width,
       num_rows=num_rows,
       num_cols=num_cols,
       curriculum=True,
@@ -308,7 +329,7 @@ def main():
 
   # GUI Setup.
   gui_params_folder = server.gui.add_folder("Terrain Parameters")
-  param_controls: List[Any] = []
+  param_controls: list[Any] = []
 
   def rebuild_gui():
     nonlocal param_controls
@@ -517,4 +538,12 @@ def main():
 
 
 if __name__ == "__main__":
-  main()
+  parser = argparse.ArgumentParser(
+    description="Inspect official or MultiTerrain terrain presets"
+  )
+  parser.add_argument(
+    "--terrain-set",
+    choices=("official", "multiterrain", "multiterrain-test", "multiterrain-unseen"),
+    default="multiterrain",
+  )
+  main(parser.parse_args().terrain_set)

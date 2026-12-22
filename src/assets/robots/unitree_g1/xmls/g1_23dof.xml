@@ -144,6 +144,8 @@
         </body>
       </body>
       <body name="torso_link" pos="-0.0039635 0 0.044">
+        <!-- unitree_ros g1_23dof_rev_1_0 d435_joint. Optical forward = camera -Z. -->
+        <camera name="d435" pos="0.0576235 0.01753 0.42987" xyaxes="0 -1 0 0.738455340626 0 0.674302387584" fovy="58"/>
         <inertial pos="0.00203158 0.000339683 0.184568" quat="0.999803 -6.03319e-05 0.0198256 0.00131986" mass="7.818" diaginertia="0.121847 0.109825 0.0273735"/>
         <joint name="waist_yaw_joint" pos="0 0 0" axis="0 0 1" range="-2.618 2.618"/>
         <geom pos="0.0039635 0 -0.044" class="visual" mesh="torso_link_23dof_rev_1_0"/>
